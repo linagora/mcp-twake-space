@@ -22,7 +22,7 @@ cd mcp-twake-space
 npm install
 npm run typecheck  # sources and tests
 npm run build      # compile TypeScript to build/
-npm test           # Vitest (needs the build: the end-to-end test runs build/index.js)
+npm test           # Vitest (builds first: the end-to-end test runs build/index.js)
 ```
 
 Tests never touch a real server: they use mocks and fixtures. Do not add tests that need real credentials.
