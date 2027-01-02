@@ -217,7 +217,7 @@ export function registerTools(server: McpServer, api: SpaceClient, opts: ToolOpt
   const itemLine = (s: ApiSpace, it: ApiFeedItem) => {
     const out = feedItemOut(it, { tz, names: names(s) });
     if (it.kind === 'card') return `${it.object?.title ?? it.type} (${out.by ?? '?'}, ${out.time})`;
-    return `${out.author ?? '?'}, ${out.time}: « ${excerpt(it.body, 200)} »`;
+    return `${out.author ?? '?'}, ${out.time}${lang === 'fr' ? ' :' : ':'} « ${excerpt(it.body, 200)} »`;
   };
 
   const spaceArg = z.string().describe('Space id or name (case and accents ignored).');

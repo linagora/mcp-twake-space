@@ -144,7 +144,7 @@ describe('approval before acting', () => {
     await t.call('decide_approval', { space: S1, item_id: ITEM, decision: 'approved', comment: 'OK pour moi,\r\nà deux réserves près :\n- une\n- deux' });
     expect(t.prompts[0].split('\n').slice(2, -2)).toEqual([
       'Espace : Équipe Design Commentaire : non',
-      expect.stringMatching(/^Sur : Bob DURAND, 2026-11-01 10:00 ?: « Quel jour \? Réaction : 👎� »$/),
+      expect.stringMatching(/^Sur : Bob DURAND, 2026-11-01 10:00 : « Quel jour \? Réaction : 👎� »$/),
       'Commentaire : ',
       'OK pour moi,',
       'à deux réserves près :',
