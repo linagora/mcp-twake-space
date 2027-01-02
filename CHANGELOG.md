@@ -4,6 +4,8 @@ All notable changes to mcp-twake-space are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-02
+
 ### Added
 - In Claude Code, each action of a list given to `approve_batch` has its own yes or no: some can be refused, and the others approved.
 - Agents are told to use `approve_batch` from three actions on, in the instructions of the server, in every write tool, and after three actions approved one by one.
