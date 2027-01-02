@@ -4,6 +4,10 @@ All notable changes to mcp-twake-space are documented here. The format follows [
 
 ## [Unreleased]
 
+### Security
+- The name of a space or of a member, and the post an action is about, stay on their line in an approval prompt. They come from other people, who could add lines to the prompt, such as a second `Comment:`.
+- A prompt tells the characters that do not show or that turn the text around them, as `�`, and the long blanks that would push the rest of a text out of sight.
+
 ## [0.3.0] - 2026-11-20
 
 ### Added

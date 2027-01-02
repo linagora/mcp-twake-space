@@ -10,7 +10,7 @@ import { CommandTokenProvider } from '../src/token-command.js';
 
 describe('approvalMessage', () => {
   it('lists the set fields only, puts multi-line text below its label, ends with the reference', () => {
-    const fr = approvalMessage({ action: 'Voter', as: 'Alice MARTIN (votre compte)', space: 'Design', details: [['Choix', 'Mardi'], ['Commentaire', undefined], ['Texte', 'ligne 1\nligne 2']] }, 'fr', 'abc123');
+    const fr = approvalMessage({ action: 'Voter', as: 'Alice MARTIN (votre compte)', space: 'Design', details: [['Choix', 'Mardi'], ['Commentaire', undefined], ['Texte', 'ligne 1\nligne 2', 'text']] }, 'fr', 'abc123');
     expect(fr.split('\n')).toEqual([
       'Twake Space : Voter',
       'En tant que : Alice MARTIN (votre compte)',

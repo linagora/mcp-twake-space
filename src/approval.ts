@@ -6,6 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { BATCH_REF, batchHook } from './batch/index.js';
+import { seen, seenText } from './seen.js';
 
 export type ApprovalMode = 'elicit' | 'client';
 export type Language = 'en' | 'fr';
@@ -27,15 +28,19 @@ export interface Request {
   action: string;
   as: string;
   space?: string;
-  details: [string, string | undefined][];
+  /** Only what is marked as a text has lines: a name or a post may come from anyone, who would add lines to the request. */
+  details: [label: string, value: string | undefined, kind?: 'text'][];
 }
 
 export function approvalMessage(req: Request, lang: Language, ref: string): string {
   const t = T[lang];
   const sep = lang === 'fr' ? ' : ' : ': ';
-  const lines = [`Twake Space${sep}${req.action}`, `${t.as}${sep}${req.as}`];
-  if (req.space) lines.push(`${t.space}${sep}${req.space}`);
-  for (const [label, value] of req.details) if (value !== undefined && value !== '') lines.push(value.includes('\n') ? `${label}${sep}\n${value}` : `${label}${sep}${value}`);
+  const lines = [`Twake Space${sep}${req.action}`];
+  const details: Request['details'] = [[t.as, req.as], [t.space, req.space], ...req.details];
+  for (const [label, given = '', kind] of details) {
+    const value = kind === 'text' ? seenText(given, lang) : seen(given);
+    if (value) lines.push(value.includes('\n') ? `${label}${sep}\n${value}` : `${label}${sep}${value}`);
+  }
   lines.push('', `${t.ref} ${ref} · ${t.footer}`);
   return lines.join('\n');
 }
