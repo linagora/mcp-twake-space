@@ -121,7 +121,7 @@ export function registerTools(server: McpServer, api: SpaceClient, opts: ToolOpt
   installBatch(server, {
     writeTools: WRITE_TOOLS,
     z,
-    confirm: (message) => approver.confirmText(message),
+    ask: (question) => approver.ask(question),
     clientMode: () => approver.mode === 'client',
     language: () => approver.lang,
   });

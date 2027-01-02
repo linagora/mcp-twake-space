@@ -13,6 +13,7 @@ import { makeIdentify } from '../src/identity.js';
 const ME = '11111111-1111-4111-8111-111111111111';
 const BOB = '22222222-2222-4222-8222-222222222222';
 const S1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const S2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const ITEM = '33333333-3333-4333-8333-333333333333';
 const members = [
   { id: ME, username: 'amartin', email: 'alice.martin@example.com', displayName: 'Alice MARTIN', role: 'admin' },
@@ -26,9 +27,10 @@ const poll = {
   approval: null, announcement: null, feedback: null,
 };
 
-function setup(opts: { answers?: ('accept' | 'decline')[]; elicitation?: boolean; approval?: 'elicit' | 'client'; token?: string } = {}) {
+function setup(opts: { answers?: ('accept' | 'decline')[]; elicitation?: boolean; approval?: 'elicit' | 'client'; token?: string; client?: string } = {}) {
   const requests: { method: string; path: string; body?: unknown }[] = [];
   const prompts: string[] = [];
+  const fields: [title: string, line?: string][][] = [];
   const json = (status: number, body?: unknown) => new Response(status === 204 || status === 202 && body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const fetchFn = (async (input: string, init: RequestInit = {}) => {
     const url = new URL(input);
@@ -39,8 +41,9 @@ function setup(opts: { answers?: ('accept' | 'decline')[]; elicitation?: boolean
     }
     const path = url.pathname.replace(/^\/api/, '');
     requests.push({ method, path: path + url.search, body: init.body ? JSON.parse(String(init.body)) : undefined });
-    if (path === '/spaces' && method === 'GET') return json(200, { spaces: [space] });
+    if (path === '/spaces' && method === 'GET') return json(200, { spaces: [space, { ...space, id: S2, name: 'Direction' }] });
     if (path === `/spaces/${S1}`) return json(200, { ...space, resources: [] });
+    if (path === `/spaces/${S2}`) return json(200, { ...space, id: S2, name: 'Direction', resources: [] });
     if (path === `/spaces/${S1}/feed/items/${ITEM}`) return json(200, poll);
     if (path === '/feed/unread') return json(200, { spaces: [{ spaceId: S1, items: 4, mentions: 1 }] });
     if (path === '/settings') return json(200, { language: 'fr', timezone: 'Europe/Paris', theme: null, avatar: null, displayName: null });
@@ -60,12 +63,14 @@ function setup(opts: { answers?: ('accept' | 'decline')[]; elicitation?: boolean
     language: 'fr',
     identify: makeIdentify(api, { issuer: 'https://sso.example.com/', fetchFn }),
   });
-  const client = new Client({ name: 'c', version: '0' }, { capabilities: opts.elicitation === false ? {} : { elicitation: { form: {} } } });
+  const client = new Client({ name: opts.client ?? 'c', version: '0' }, { capabilities: opts.elicitation === false ? {} : { elicitation: { form: {} } } });
   if (opts.elicitation !== false) {
     client.setRequestHandler(ElicitRequestSchema, async (req) => {
+      const { properties } = (req.params as { requestedSchema: { properties: Record<string, { title: string; description?: string }> } }).requestedSchema;
       prompts.push(req.params.message);
+      fields.push(Object.values(properties).map(({ title, description }) => [title, description?.replaceAll('\u00a0', ' ')]));
       const action = opts.answers?.shift() ?? 'decline';
-      return action === 'accept' ? { action, content: {} } : { action };
+      return action === 'accept' ? { action, content: Object.fromEntries(Object.keys(properties).map((name) => [name, true])) } : { action };
     });
   }
   const ready = (async () => {
@@ -90,7 +95,7 @@ function setup(opts: { answers?: ('accept' | 'decline')[]; elicitation?: boolean
     const r = await call('approve_batch', { actions });
     return { ...r, batchId: /"batchId":"([0-9a-f]{32})"/.exec(r.text)?.[1] };
   };
-  return { call, batchOf, prompts, writes, requests, client: async () => (await ready, client) };
+  return { call, batchOf, prompts, fields, writes, requests, client: async () => (await ready, client) };
 }
 
 /** One call per family of write tools: feed posts, reactions and answers, marks, meetings, space settings, members. */
@@ -123,10 +128,18 @@ describe('approve_batch', () => {
       { tool: 'create_post', arguments: post2 },
     ]);
     expect(b.batchId, b.text).toBeDefined();
-    expect(t.prompts).toHaveLength(1);
-    expect(t.prompts[0]).toContain('2 actions');
-    expect(t.prompts[0]).toMatch(/\[1\/2\] Twake Space : Publier dans le fil/);
-    expect(t.prompts[0]).toContain('Bonjour encore');
+    expect(t.prompts).toEqual([
+      [
+        "Approuver ces 2 actions en une fois ? Chacune ne s'exécute que telle quelle, une fois, dans les 15 minutes.",
+        '',
+        'Twake Space : Publier dans le fil',
+        'En tant que : Alice MARTIN (votre compte)',
+        'Espace : Équipe Design',
+        '',
+        '[1/2] Texte : Bonjour',
+        '[2/2] Texte : Bonjour encore',
+      ].join('\n'),
+    ]);
     expect(t.writes()).toEqual([]);
     expect((await t.call('create_post', { ...post, batchId: b.batchId })).isError).toBe(false);
     expect((await t.call('create_post', { ...post2, batchId: b.batchId })).isError).toBe(false);
@@ -140,15 +153,45 @@ describe('approve_batch', () => {
     const r = await t.call('create_post', { ...post, text: 'Autre chose', batchId: b.batchId });
     expect(t.prompts).toHaveLength(2);
     expect(t.prompts[1]).toContain('Autre chose');
-    expect(r.text).toContain('lot non utilisé');
+    expect(r.text).toContain('batch not used');
     expect(t.writes()).toHaveLength(1);
+  });
+
+  it('shows Claude Code each action under the name of its space, or in one space by what it is about', async () => {
+    const t = setup({ answers: ['accept', 'accept'], client: 'claude-code' });
+    await t.batchOf(['design', 'direction'].map((where) => ({ tool: 'create_post', arguments: { space: where, text: 'Bonjour à tous' } })));
+    await t.batchOf(WRITES.map(([tool, args]) => ({ tool, arguments: args })));
+    expect(t.prompts.map((prompt) => prompt.replaceAll('\u00a0', ' ').split('\n'))).toEqual([
+      ['Twake Space : Publier dans le fil (2 fois)', 'En tant que : Alice MARTIN (votre compte)', 'Texte : Bonjour à tous', "Chacune ne s'exécute que telle quelle, une fois, dans les 15 minutes."],
+      ['Approuver ces 8 actions en une fois ?', 'En tant que : Alice MARTIN (votre compte)', 'Espace : Équipe Design', "Chacune ne s'exécute que telle quelle, une fois, dans les 15 minutes."],
+    ]);
+    expect(t.fields).toEqual([
+      [
+        ['1. Équipe Design', 'Espace : Équipe Design'],
+        ['2. Direction', 'Espace : Direction'],
+      ],
+      [
+        ['1. Bonjour à tous', 'Publier dans le fil │ Texte : Bonjour à tous │ Notifier : Bob DURAND'],
+        ['2. Bob DURAND, 2026-11-0...', 'Ajouter une réaction │ Sur : Bob DURAND, 2026-11-01 10:00: « Quel jour'],
+        ['2. 2/2', 'pour le séminaire ? » │ Réaction : 👍'],
+        ['3. Bob DURAND, 2026-11-0...', 'Voter │ Sur : Bob DURAND, 2026-11-01 10:00: « Quel jour pour le'],
+        ['3. 2/2', 'séminaire ? » │ Choix : Mardi'],
+        ['4. Bob DURAND, 2026-11-0...', 'Confirmer la lecture d’une annonce │ Sur : Bob DURAND, 2026-11-01 10:00: «'],
+        ['4. 2/2', 'Quel jour pour le séminaire ? »'],
+        ['5. Marquer le fil comme lu', 'Marquer le fil comme lu'],
+        ['6. Point budget', 'Planifier une visio │ Titre : Point budget'],
+        ['6. 2/2', '│ Quand : 2026-11-05 14:00 → 15:00 (Europe/Paris)'],
+        ['7. Nouvelle description', 'Modifier un espace │ Description : Nouvelle description'],
+        ['8. Bob DURAND', "Changer le rôle d'un membre │ Membre : Bob DURAND │ Rôle : editor → viewer"],
+      ],
+    ]);
   });
 
   it('writes nothing while preparing the batch', async () => {
     const t = setup({ answers: ['decline'] });
     const b = await t.batchOf(WRITES.map(([tool, args]) => ({ tool, arguments: args })));
     expect(b.batchId, b.text).toBeUndefined();
-    expect(b.text).toContain('Lot non approuvé');
+    expect(b.text).toContain('Batch not approved');
     expect(t.prompts).toHaveLength(1);
     expect(t.prompts[0]).toContain(`${WRITES.length} actions`);
     expect(t.writes()).toEqual([]);
@@ -161,7 +204,7 @@ describe('approve_batch', () => {
       { tool: 'get_feed', arguments: { space: 'design' } },
     ]);
     expect(b.isError).toBe(true);
-    expect(b.text).toContain('action 2.');
+    expect(b.text).toContain('action 2 (get_feed) does not write');
     expect(t.prompts).toEqual([]);
   });
 
@@ -172,7 +215,7 @@ describe('approve_batch', () => {
     expect(t.writes()).toEqual([]);
     const r = await t.call(tool, { ...args, batchId: b.batchId });
     expect(r.isError, r.text).toBe(false);
-    expect(r.text).not.toContain('lot non utilisé');
+    expect(r.text).not.toContain('batch not used');
     expect(t.prompts).toHaveLength(1);
     expect(t.writes().length).toBeGreaterThan(0);
   });
