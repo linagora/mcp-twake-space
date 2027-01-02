@@ -6,8 +6,8 @@ mcp-twake-space gives an AI assistant access to the team spaces of [Twake.ai](ht
 
 | Version | Supported |
 |---|---|
-| 0.2.x | ✅ |
-| 0.1.x | ❌ |
+| 0.3.x | ✅ |
+| older | ❌ |
 
 ## Reporting a vulnerability
 
