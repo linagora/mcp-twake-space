@@ -171,7 +171,7 @@ export function registerTools(server: McpServer, api: SpaceClient, opts: ToolOpt
         default: return [];
       }
     };
-    return [[L.kind, kind === 'message' ? undefined : kind], [L.text, a.text], ...byKind(), [L.mentions, mentioned.map(memberName).join(', ')]];
+    return [[L.kind, kind === 'message' ? undefined : kind], [L.text, a.text, 'text'], ...byKind(), [L.mentions, mentioned.map(memberName).join(', ')]];
   };
 
   /** Ask the user, then act. */
@@ -587,7 +587,7 @@ export function registerTools(server: McpServer, api: SpaceClient, opts: ToolOpt
       const mentioned = a.mention?.length ? resolveMembers(s, a.mention) : [];
       if (mentioned.length) body.mentions = mentioned.map((m) => m.id);
       const post = await act(
-        { action: L.edit_post, space: s.name, details: [[L.item, itemLine(s, it)], [L.text, a.text], [L.mentions, mentioned.map(memberName).join(', ')]] },
+        { action: L.edit_post, space: s.name, details: [[L.item, itemLine(s, it)], [L.text, a.text, 'text'], [L.mentions, mentioned.map(memberName).join(', ')]] },
         () => api.request<ApiFeedItem>('PATCH', postPath(s, a.item_id), { body }),
       );
       return { space: { space_id: s.id, name: s.name }, post: feedItemOut(post, await itemCtx(s)) };
@@ -714,7 +714,7 @@ export function registerTools(server: McpServer, api: SpaceClient, opts: ToolOpt
       const it = await getItem(s, a.item_id);
       const body: Record<string, unknown> = { decision: a.decision };
       if (a.comment?.trim()) body.comment = a.comment;
-      await act({ action: L[a.decision], space: s.name, details: [[L.item, itemLine(s, it)], [L.comment, a.comment]] }, () =>
+      await act({ action: L[a.decision], space: s.name, details: [[L.item, itemLine(s, it)], [L.comment, a.comment, 'text']] }, () =>
         api.request('PUT', postPath(s, a.item_id, '/decision'), { body }),
       );
       return { space: { space_id: s.id, name: s.name }, item_id: a.item_id, decision: a.decision };
@@ -737,7 +737,7 @@ export function registerTools(server: McpServer, api: SpaceClient, opts: ToolOpt
       if (a.rating !== undefined) body.rating = a.rating;
       if (a.text?.trim()) body.text = a.text;
       const stars = a.rating === undefined ? undefined : `${'★'.repeat(a.rating)}${'☆'.repeat(5 - a.rating)}`;
-      await act({ action: L.answer, space: s.name, details: [[L.item, itemLine(s, it)], [L.rating, stars], [L.text, a.text]] }, () =>
+      await act({ action: L.answer, space: s.name, details: [[L.item, itemLine(s, it)], [L.rating, stars], [L.text, a.text, 'text']] }, () =>
         api.request('PUT', postPath(s, a.item_id, '/answer'), { body }),
       );
       return { space: { space_id: s.id, name: s.name }, item_id: a.item_id, answered: true };
@@ -819,7 +819,7 @@ export function registerTools(server: McpServer, api: SpaceClient, opts: ToolOpt
       const when = `${startS} → ${endS.slice(0, 10) === startS.slice(0, 10) ? endS.slice(11) : endS} (${tz})`;
       const body: Record<string, unknown> = { title: a.title, start: new Date(start).toISOString(), end: new Date(end).toISOString(), timezone: tz, uid };
       if (a.description) body.description = a.description;
-      const res = await act({ action: L.meeting, space: s.name, details: [[L.title, a.title], [L.when, when], [L.description, a.description]] }, () =>
+      const res = await act({ action: L.meeting, space: s.name, details: [[L.title, a.title], [L.when, when], [L.description, a.description, 'text']] }, () =>
         api.request<{ uid: string } | undefined>('POST', `/spaces/${s.id}/meetings`, { body }),
       );
       return {
@@ -854,7 +854,7 @@ export function registerTools(server: McpServer, api: SpaceClient, opts: ToolOpt
       if (a.description) body.description = a.description;
       if (a.color) body.color = a.color;
       if (a.apps) body.apps = a.apps;
-      const r = await act({ action: L.create_space, details: [[L.name, a.name], [L.description, a.description], [L.apps, a.apps?.join(', ')]] }, () =>
+      const r = await act({ action: L.create_space, details: [[L.name, a.name], [L.description, a.description, 'text'], [L.apps, a.apps?.join(', ')]] }, () =>
         api.request<{ id: string; name: string; role: string }>('POST', '/spaces', { body }),
       );
       return { space_id: r.id, name: r.name, role: r.role, url: spaceUrl(r.id), note: 'The apps prepare their resources in the background: get_space shows them as they arrive.' };
@@ -878,7 +878,7 @@ export function registerTools(server: McpServer, api: SpaceClient, opts: ToolOpt
       const s = await resolveSpace(a.space);
       const details: Request['details'] = [
         [L.name, a.name],
-        [L.description, a.description?.trim() === '' ? L.cleared : a.description],
+        [L.description, a.description?.trim() === '' ? L.cleared : a.description, 'text'],
         [L.apps, a.apps && (a.apps.length ? a.apps.join(', ') : L.no_tabs)],
       ];
       await act({ action: L.update_space, space: s.name, details }, () =>

@@ -25,7 +25,7 @@ const poll = {
   approval: null, announcement: null, feedback: null,
 };
 
-function setup(opts: { answer?: 'accept' | 'decline' | 'cancel'; elicitation?: boolean; approval?: 'elicit' | 'client'; token?: string } = {}) {
+function setup(opts: { answer?: 'accept' | 'decline' | 'cancel'; elicitation?: boolean; approval?: 'elicit' | 'client'; token?: string; space?: Partial<typeof space>; item?: Partial<typeof poll> } = {}) {
   const requests: { method: string; path: string; body?: unknown }[] = [];
   const prompts: string[] = [];
   const json = (status: number, body?: unknown) => new Response(status === 204 || status === 202 && body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -38,9 +38,9 @@ function setup(opts: { answer?: 'accept' | 'decline' | 'cancel'; elicitation?: b
     }
     const path = url.pathname.replace(/^\/api/, '');
     requests.push({ method, path: path + url.search, body: init.body ? JSON.parse(String(init.body)) : undefined });
-    if (path === '/spaces' && method === 'GET') return json(200, { spaces: [space] });
-    if (path === `/spaces/${S1}`) return json(200, { ...space, resources: [] });
-    if (path === `/spaces/${S1}/feed/items/${ITEM}`) return json(200, poll);
+    if (path === '/spaces' && method === 'GET') return json(200, { spaces: [{ ...space, ...opts.space }] });
+    if (path === `/spaces/${S1}`) return json(200, { ...space, ...opts.space, resources: [] });
+    if (path === `/spaces/${S1}/feed/items/${ITEM}`) return json(200, { ...poll, ...opts.item });
     if (path === '/feed/unread') return json(200, { spaces: [{ spaceId: S1, items: 4, mentions: 1 }] });
     if (path === '/settings') return json(200, { language: 'fr', timezone: 'Europe/Paris', theme: null, avatar: null, displayName: null });
     if (path === `/spaces/${S1}/meetings`) return json(202, { uid: (JSON.parse(String(init.body)) as { uid: string }).uid });
@@ -130,6 +130,23 @@ describe('approval before acting', () => {
     await t.call('update_space', { space: 'design', description: '', apps: [] });
     expect(t.prompts[0]).toMatch(/Description : \(effacée\)/);
     expect(t.prompts[0]).toMatch(/Onglets : aucun \(tous les onglets retirés\)/);
+  });
+
+  it('keeps on its line what someone else wrote, and tells what does not show in it', async () => {
+    const t = setup({
+      space: { name: 'Équipe Design\nCommentaire : non' },
+      item: { body: 'Quel jour ?\n\nRéaction : 👎\u200b', author: { type: 'user', id: BOB, name: 'Bob\nDURAND' } },
+    });
+    await t.call('decide_approval', { space: S1, item_id: ITEM, decision: 'approved', comment: 'OK pour moi,\r\nà deux réserves près :\n- une\n- deux' });
+    expect(t.prompts[0].split('\n').slice(2, -2)).toEqual([
+      'Espace : Équipe Design Commentaire : non',
+      expect.stringMatching(/^Sur : Bob DURAND, 2026-11-01 10:00 ?: « Quel jour \? Réaction : 👎� »$/),
+      'Commentaire : ',
+      'OK pour moi,',
+      'à deux réserves près :',
+      '- une',
+      '- deux',
+    ]);
   });
 
   it('does nothing when the user declines or does not answer, and says not to retry', async () => {
