@@ -25,9 +25,11 @@ const poll = {
   approval: null, announcement: null, feedback: null,
 };
 
-function setup(opts: { answer?: 'accept' | 'decline' | 'cancel'; elicitation?: boolean; approval?: 'elicit' | 'client'; token?: string; space?: Partial<typeof space>; item?: Partial<typeof poll> } = {}) {
+/** `no`: the fields the user turns to no, by their title. */
+function setup(opts: { answer?: 'accept' | 'decline' | 'cancel'; no?: string[]; client?: string; elicitation?: boolean; approval?: 'elicit' | 'client'; token?: string; space?: Partial<typeof space>; item?: Partial<typeof poll> } = {}) {
   const requests: { method: string; path: string; body?: unknown }[] = [];
   const prompts: string[] = [];
+  const fields: [title: string, line?: string][][] = [];
   const json = (status: number, body?: unknown) => new Response(status === 204 || status === 202 && body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const fetchFn = (async (input: string, init: RequestInit = {}) => {
     const url = new URL(input);
@@ -38,7 +40,7 @@ function setup(opts: { answer?: 'accept' | 'decline' | 'cancel'; elicitation?: b
     }
     const path = url.pathname.replace(/^\/api/, '');
     requests.push({ method, path: path + url.search, body: init.body ? JSON.parse(String(init.body)) : undefined });
-    if (path === '/spaces' && method === 'GET') return json(200, { spaces: [{ ...space, ...opts.space }] });
+    if (path === '/spaces' && method === 'GET') return json(200, { spaces: url.searchParams.has('state') ? [] : [{ ...space, ...opts.space }] });
     if (path === `/spaces/${S1}`) return json(200, { ...space, ...opts.space, resources: [] });
     if (path === `/spaces/${S1}/feed/items/${ITEM}`) return json(200, { ...poll, ...opts.item });
     if (path === '/feed/unread') return json(200, { spaces: [{ spaceId: S1, items: 4, mentions: 1 }] });
@@ -59,12 +61,14 @@ function setup(opts: { answer?: 'accept' | 'decline' | 'cancel'; elicitation?: b
     language: 'fr',
     identify: makeIdentify(api, { issuer: 'https://sso.example.com/', fetchFn }),
   });
-  const client = new Client({ name: 'c', version: '0' }, { capabilities: opts.elicitation === false ? {} : { elicitation: { form: {} } } });
+  const client = new Client({ name: opts.client ?? 'c', version: '0' }, { capabilities: opts.elicitation === false ? {} : { elicitation: { form: {} } } });
   if (opts.elicitation !== false) {
     client.setRequestHandler(ElicitRequestSchema, async (req) => {
+      const properties = Object.entries((req.params as { requestedSchema: { properties: Record<string, { title: string; description?: string }> } }).requestedSchema.properties);
       prompts.push(req.params.message);
+      fields.push(properties.map(([, { title, description }]) => [title, description?.replaceAll('\u00a0', ' ')]));
       const action = opts.answer ?? 'accept';
-      return action === 'accept' ? { action, content: {} } : { action };
+      return action === 'accept' ? { action, content: Object.fromEntries(properties.map(([name, { title }]) => [name, !opts.no?.includes(title)])) } : { action };
     });
   }
   const ready = (async () => {
@@ -85,7 +89,7 @@ function setup(opts: { answer?: 'accept' | 'decline' | 'cancel'; elicitation?: b
     return { isError: Boolean(r.isError), text, data: data as Record<string, any> };
   };
   const writes = () => requests.filter((r) => r.method !== 'GET');
-  return { call, prompts, writes, requests, client: async () => (await ready, client) };
+  return { call, prompts, fields, writes, requests, client: async () => (await ready, client) };
 }
 
 describe('identity', () => {
@@ -140,13 +144,69 @@ describe('approval before acting', () => {
     await t.call('decide_approval', { space: S1, item_id: ITEM, decision: 'approved', comment: 'OK pour moi,\r\nà deux réserves près :\n- une\n- deux' });
     expect(t.prompts[0].split('\n').slice(2, -2)).toEqual([
       'Espace : Équipe Design Commentaire : non',
-      expect.stringMatching(/^Sur : Bob DURAND, 2026-11-01 10:00 ?: « Quel jour \? Réaction : 👎� »$/),
+      expect.stringMatching(/^Sur : Bob DURAND, 2026-11-01 10:00 : « Quel jour \? Réaction : 👎� »$/),
       'Commentaire : ',
       'OK pour moi,',
       'à deux réserves près :',
       '- une',
       '- deux',
     ]);
+  });
+
+  describe('in Claude Code, which shows four lines of a request and one of each field', () => {
+    const client = 'claude-code';
+    const head = (prompt: string) => prompt.replaceAll('\u00a0', ' ').split('\n');
+    const at = { space: 'design', item_id: ITEM };
+
+    it.each<[string, Record<string, unknown>]>([
+      ['create_post', { space: 'design', text: 'Bonjour à tous,\n\nle séminaire est fixé.', mention: ['bob'] }],
+      ['edit_post', { ...at, text: 'Bonjour' }],
+      ['close_post', at],
+      ['delete_post', at],
+      ['pin_announcement', { ...at, pinned: true }],
+      ['react', { ...at, emoji: '👍' }],
+      ['vote', { ...at, choice: 'mardi' }],
+      ['decide_approval', { ...at, decision: 'approved', comment: 'OK pour moi' }],
+      ['answer_feedback', { ...at, rating: 4, text: 'Bien' }],
+      ['acknowledge', at],
+      ['mark_feed_read', { space: 'design' }],
+      ['mark_notifications_read', {}],
+      ['schedule_meeting', { space: 'design', title: 'Point budget', start: '2026-11-05T14:00', end: '2026-11-05T15:00' }],
+      ['create_space', { name: 'Atlas' }],
+      ['update_space', { space: 'design', description: 'Nouvelle description' }],
+      ['set_space_state', { space: 'design', state: 'archived' }],
+      ['add_members', { space: 'design', usernames: ['cpetit'], role: 'editor' }],
+      ['set_member_role', { space: 'design', member: 'bob', role: 'viewer' }],
+      ['remove_member', { space: 'design', member: 'bob' }],
+    ])('%s is asked on lines shown whole, and acts only if none is turned to no', async (tool, args) => {
+      const ok = setup({ client });
+      const r = await ok.call(tool, args);
+      expect(ok.writes().length, r.text).toBeGreaterThan(0);
+      expect(ok.prompts).toHaveLength(1);
+      const lines = head(ok.prompts[0]);
+      expect(lines.slice(0, 2)).toEqual([expect.stringMatching(/^Twake Space : ./), 'En tant que : Alice MARTIN (votre compte)']);
+      expect(lines.length).toBeLessThanOrEqual(4);
+      for (const line of lines) expect(line.length).toBeLessThanOrEqual(96);
+      for (const [title, line] of ok.fields[0]) {
+        expect(line!.length).toBeLessThanOrEqual(74);
+        const no = setup({ client, no: [title] });
+        expect((await no.call(tool, args)).text).toMatch(/^Not done: the user refused this action/);
+        expect(no.writes()).toEqual([]);
+      }
+    });
+
+    it('shows the whole of a post and who it notifies', async () => {
+      const t = setup({ client });
+      await t.call('create_post', { space: 'design', kind: 'announcement', title: 'Séminaire', text: `Bonjour à tous,\n\n${'le séminaire est fixé à mardi. '.repeat(4)}`, mention: ['bob'] });
+      expect(head(t.prompts[0])).toEqual(['Twake Space : Publier dans le fil', 'En tant que : Alice MARTIN (votre compte)', 'Espace : Équipe Design', 'Type : announcement']);
+      expect(t.fields[0]).toEqual([
+        ['Texte 1/2', 'Bonjour à tous, ↵ le séminaire est fixé à mardi. le séminaire est fixé à'],
+        ['Texte 2/2', 'mardi. le séminaire est fixé à mardi. le séminaire est fixé à mardi.'],
+        ['Titre', 'Séminaire'],
+        ['Épinglée', 'non'],
+        ['Notifier', 'Bob DURAND'],
+      ]);
+    });
   });
 
   it('does nothing when the user declines or does not answer, and says not to retry', async () => {
@@ -184,7 +244,8 @@ describe('approval before acting', () => {
   it('marks every write tool so and every read tool read-only', async () => {
     const t = setup();
     const tools = (await (await t.client()).listTools()).tools;
-    for (const tool of tools) {
+    // approve_batch writes nothing: it is the approval of a list of the others
+    for (const tool of tools.filter(({ name }) => name !== 'approve_batch')) {
       const write = !tool.annotations?.readOnlyHint;
       expect(tool.description!.includes('approval'), tool.name).toBe(write);
     }

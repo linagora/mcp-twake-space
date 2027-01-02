@@ -9,6 +9,7 @@
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { BATCH_INSTRUCTIONS } from './batch/index.js';
 import { loadConfig, type Config } from './config.js';
 import { makeIdentify } from './identity.js';
 import { SpaceClient, fileTokenSource, type TokenSource } from './space.js';
@@ -49,7 +50,11 @@ async function main(): Promise<void> {
     return;
   }
 
-  const server = new McpServer({ name: 'mcp-twake-space', version: VERSION });
+  const server = new McpServer(
+    { name: 'mcp-twake-space', version: VERSION },
+    // no list to approve when the client makes the approvals
+    config.approval === 'client' ? {} : { instructions: BATCH_INSTRUCTIONS },
+  );
   registerTools(server, api, {
     appUrl: config.appUrl,
     timeZone: config.timeZone,

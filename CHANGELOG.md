@@ -4,6 +4,18 @@ All notable changes to mcp-twake-space are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-02
+
+### Added
+- In Claude Code, each action of a list given to `approve_batch` has its own yes or no: some can be refused, and the others approved.
+- Agents are told to use `approve_batch` from three actions on, in the instructions of the server, in every write tool, and after three actions approved one by one.
+
+### Changed
+- Claude Code shows four lines of an approval prompt and hides the rest: nobody could read the whole text of a post before it was published. It now gets all of it, each line in a field already at yes. The other clients get the same prompt as before.
+- `approve_batch` says once what every action shares, such as the space. An action too long to be read in a list no longer makes the whole list fail: it is left out, and asks on its own. A list that is full is cut, and the agent told to ask again for the rest.
+- A list with an action that cannot be done is refused before the user is asked, with all the reasons at once, in the words of the tools.
+- `approve_batch` answers the agent in English whatever `USER_LANGUAGE` is, as the other tools do.
+
 ## [0.3.1] - 2027-01-02
 
 ### Security
